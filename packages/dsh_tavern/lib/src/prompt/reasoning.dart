@@ -35,8 +35,36 @@ Map<String, Object?> genericReasoningFields(Map<String, Object?> settings, Strin
   if (source == 'custom' && RegExp(r'^koboldcpp/(.+)$').hasMatch(model)) {
     return {'reasoning_effort': effort};
   }
+  // [logic-opt] Custom OpenAI-compatible relays serving Qwen3/QwQ thinking models.
+  // ST upstream only projects reasoning_effort for OpenAI/kobold models, so a custom
+  // relay (e.g. AutoDL llama-server --jinja, vLLM) received NO thinking control and
+  // Qwen3 kept thinking even for "你好". Map the lowest tier ("不思考") to
+  // enable_thinking:false via chat_template_kwargs (llama.cpp/vLLM convention).
+  // Additive & gated: non-Qwen custom models and all other sources are unchanged.
+  if (source == 'custom') {
+    final qwen = _qwenThinkingFields(model, settings['reasoning_effort']);
+    if (qwen != null) return qwen;
+  }
   return const {};
 }
+
+/// [logic-opt] Thinking control for custom OpenAI-compatible Qwen3/QwQ endpoints.
+/// Returns null when the model is not a Qwen thinking model, or effort is auto/null
+/// (leave the model default untouched). "不思考"/min/none/off => enable_thinking:false;
+/// any higher tier => enable_thinking:true. Field placement follows llama.cpp/vLLM
+/// `chat_template_kwargs`; relays expecting a top-level `enable_thinking` (DashScope
+/// compatible-mode) need a provider-quirk override — tracked as a follow-up.
+Map<String, Object?>? _qwenThinkingFields(String model, Object? rawEffort) {
+  if (!_qwenThinkingModel.hasMatch(model)) return null;
+  final e = rawEffort?.toString();
+  if (e == null || e == 'auto' || e.isEmpty) return null;
+  const noThink = {'min', 'minimal', 'none', 'off'};
+  return {
+    'chat_template_kwargs': {'enable_thinking': !noThink.contains(e)},
+  };
+}
+
+final _qwenThinkingModel = RegExp(r'(qwen3|qwen-3|qwq)', caseSensitive: false);
 
 Object? _resolveEffort(Object? effort, String model, String source, bool show) {
   if (effort == 'auto' || effort == null) return null;
