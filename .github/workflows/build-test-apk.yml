@@ -82,6 +82,14 @@ jobs:
           cd app
           flutter pub get --enforce-lockfile
 
+      - name: Install required NDK (tawcroot needs 28.2.13676358)
+        run: |
+          SDKROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKM="$SDKROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM=$(find "$SDKROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -1)
+          yes | "$SDKM" "ndk;28.2.13676358" >/dev/null 2>&1
+          ls "$SDKROOT/ndk"
+
       # ---- side release + no-companion: separate test package, debug signing
       #      (no key.properties), no licensed pack, no signing secrets ----
       - name: Build the test APK
