@@ -1,0 +1,89 @@
+# [logic-opt] Fork-friendly TEST APK build on GitHub-hosted ubuntu-24.04.
+#
+# Why this exists: the upstream release-apk.yml runs on a SELF-HOSTED runner
+# ([self-hosted, dsh-go-release]) and needs signing secrets + the licensed
+# companion pack, so a fork cannot use it. runtime.yml already proves the arm64
+# runtime builds on GitHub-hosted ubuntu-24.04. This workflow reuses that, then
+# builds a SIDE + DEBUG + NO-COMPANION APK (package ...dsh_app.test, "DSH Go 测试",
+# own data, installs next to the released app) which needs NO signing secrets and
+# NO licensed pack.
+#
+# Usage on your fork:
+#   1. push the logic-opt branch (carries the G1 commit)
+#   2. Actions tab -> "Build test APK (logic-opt)" -> Run workflow (branch logic-opt)
+#   3. download artifact dsh-go-logic-opt-apk -> install the arm64 APK on the phone
+#
+# BEST-EFFORT / UNTESTED: authored from runtime.yml + release-apk.yml + ci.yml
+# patterns; the first run may need small fixes (SDK/NDK auto-download, licenses).
+name: Build test APK (logic-opt)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: logic-opt-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: Asia/Shanghai
+  GRADLE_OPTS: -Xmx2560m -XX:MaxMetaspaceSize=768m -XX:ReservedCodeCacheSize=256m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # ---- arm64 runtime (same as runtime.yml) ----
+      - name: Restore the runtime download cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+      - name: Build the arm64 runtime
+        run: bash runtime/build-runtime.sh arm64-v8a
+      - name: Check the bundle
+        run: python3 -I tooling/check_runtime_bundle.py arm64
+      - name: Save the runtime download cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/.cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # ---- toolchain for `flutter build apk` (compileSdk/ndkVersion come from Flutter) ----
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+      - uses: android-actions/setup-android@v3
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Flutter pub get (app)
+        run: |
+          cd app
+          flutter pub get --enforce-lockfile
+
+      # ---- side + debug + no-companion: no signing secrets, no licensed pack ----
+      - name: Build the test APK
+        run: bash tooling/build-apk.sh --side --debug --no-companion -f arm64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dsh-go-logic-opt-apk
+          path: app/build/app/outputs/flutter-apk/*.apk
+          retention-days: 14
+          if-no-files-found: error
