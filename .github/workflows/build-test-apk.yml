@@ -72,9 +72,10 @@ jobs:
       # fails installing the removed 'tools' package, so use the preinstalled
       # SDK and just accept licenses (Gradle auto-downloads any missing pieces).
       - name: Accept Android licenses
+        timeout-minutes: 5
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          flutter doctor --android-licenses >/dev/null 2>&1 || true
+          yes | flutter doctor --android-licenses >/dev/null 2>&1 || true
 
       - name: Flutter pub get (app)
         run: |
