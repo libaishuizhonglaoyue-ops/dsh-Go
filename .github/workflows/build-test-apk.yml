@@ -68,9 +68,13 @@ jobs:
         with:
           flutter-version: '3.47.7'
           channel: stable
-      - uses: android-actions/setup-android@v3
+      # ubuntu-24.04 runner already ships Android SDK + NDK. setup-android@v3
+      # fails installing the removed 'tools' package, so use the preinstalled
+      # SDK and just accept licenses (Gradle auto-downloads any missing pieces).
       - name: Accept Android licenses
-        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          flutter doctor --android-licenses >/dev/null 2>&1 || true
 
       - name: Flutter pub get (app)
         run: |
